@@ -1,6 +1,6 @@
 name: "DB History Plotter"
 description: "Queries HA DB, generates plots as PNG images and offers a web UI to customize each graph."
-version: "1.2.1"
+version: "1.2.2"
 slug: "db_history_plotter"
 init: false
 arch:
@@ -34,7 +34,7 @@ schema:
   db_host: str
   db_name: str
   db_user: str
-  db_password: str
+  db_password: "password?"
   timezone: str
   sqlite_file: str
   webui_port: "port?"
