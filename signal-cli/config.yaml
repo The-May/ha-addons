@@ -19,6 +19,7 @@ schema:
 environment:
   MODE: "{options.mode}"
   PORT: "8080"
+  SIGNAL_CLI_CONFIG_DIR: "/config"
 
 map:
   - addon_config:rw
