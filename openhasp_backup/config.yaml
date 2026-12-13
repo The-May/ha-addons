@@ -1,6 +1,6 @@
 name: "OpenHASP Backup"
 description: "Simple Full Backup Tool for OpenHASP."
-version: "1.0.12"
+version: "1.0.13"
 slug: "openhasp_backup"
 init: false
 arch:
@@ -29,12 +29,12 @@ schema:
   ftp_display_host:
     - str
   ftp_display_user: str
-  ftp_display_pass: str
+  ftp_display_pass: password
   ftp_display_port: int
   ftp_display_passive: int
   ftp_target_host: str
   ftp_target_port: int
   ftp_target_user: str
-  ftp_target_pass: str
+  ftp_target_pass: password
   ftp_target_dir: str
   webhook_url: str
