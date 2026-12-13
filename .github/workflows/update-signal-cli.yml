@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   update-signal-cli:
@@ -77,29 +76,10 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create Pull Request
-        id: cpr
+      - name: Commit the update
         if: steps.changes.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v8
+        uses: EndBug/add-and-commit@v11
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: update signal-cli"
-          title: "chore: update signal-cli to ${{ steps.version.outputs.version }}"
-          body: |
-            Updates the Signal CLI REST API add-on to
-            `bbernhard/signal-cli-rest-api` version
-            `${{ steps.version.outputs.version }}`.
-
-            This PR was automatically generated.
-          branch: update-signal-cli
-          delete-branch: true
-          labels: |
-            dependencies
-            signal-cli
-            
-      - name: Merge the update
-        if: steps.cpr.outputs.pull-request-number != ''
-        run: gh pr merge --squash "${{ steps.cpr.outputs.pull-request-number }}"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          add: signal-cli/config.yaml
+          message: "chore: update signal-cli to ${{ steps.version.outputs.version }}"
+          default_author: github_actions
