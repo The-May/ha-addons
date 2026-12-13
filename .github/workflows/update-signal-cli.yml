@@ -78,6 +78,7 @@ jobs:
           fi
 
       - name: Create Pull Request
+        id: cpr
         if: steps.changes.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v8
         with:
@@ -95,3 +96,10 @@ jobs:
           labels: |
             dependencies
             signal-cli
+            
+      - name: Merge the update
+        if: steps.cpr.outputs.pull-request-number != ''
+        run: gh pr merge --squash "${{ steps.cpr.outputs.pull-request-number }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
