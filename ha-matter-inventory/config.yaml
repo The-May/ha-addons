@@ -1,6 +1,6 @@
 name: "Matter Inventory"
 description: "Inventory of Matter devices with pairing QR codes, photos and notes"
-version: "2026.12.0"
+version: "2026.12.1"
 image: "ghcr.io/the-may/{arch}-ha-matter-inventory"
 slug: "matter_inventory"
 init: false
