@@ -4,10 +4,10 @@ version: "1.0.13"
 slug: "openhasp_backup"
 init: false
 arch:
-  - aarch64
+#  - aarch64
   - amd64
-  - armhf
-  - armv7
+#  - armhf
+#  - armv7
 
 options:
   ftp_display_host:
