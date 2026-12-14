@@ -1,7 +1,7 @@
 name: "OpenHASP Backup"
 description: "Simple Full Backup Tool for OpenHASP."
-version: "1.0.15"
-image: "ghcr.io/the-may/{arch}-addon-openhasp_backup"
+version: "1.0.16"
+image: "ghcr.io/the-may/{arch}-ha-openhasp-backup"
 slug: "openhasp_backup"
 init: false
 arch:

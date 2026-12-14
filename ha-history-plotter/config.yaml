@@ -1,7 +1,7 @@
 name: "DB History Plotter"
 description: "Queries HA DB, generates plots as PNG images and offers a web UI to customize each graph."
-version: "1.2.5"
-image: "ghcr.io/the-may/{arch}-addon-db_history_plotter"
+version: "1.2.6"
+image: "ghcr.io/the-may/{arch}-ha-history-plotter"
 slug: "db_history_plotter"
 init: false
 arch:
