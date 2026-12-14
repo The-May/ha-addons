@@ -14,11 +14,11 @@ Repository URL:
 
 This repository contains the following apps:
 
-✓ [DB History Plotter](./db_history_plotter/) : Queries HA DB, generates plots as PNG images and offers a web UI to customize each graph.
-
 ✓ [Example add-on](./example/) : Example add-on
 
-✓ [OpenHASP Backup](./openhasp_backup/) : Simple Full Backup Tool for OpenHASP.
+✓ [DB History Plotter](./ha-history-plotter/) : Queries HA DB, generates plots as PNG images and offers a web UI to customize each graph.
+
+✓ [OpenHASP Backup](./ha-openhasp-backup/) : Simple Full Backup Tool for OpenHASP.
 
 ✓ [Signal CLI REST API](./signal-cli/) : Signal CLI HA Addon/App
 
