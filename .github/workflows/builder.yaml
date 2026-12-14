@@ -1,9 +1,5 @@
 name: Builder
 
-env:
-  BUILD_ARGS: "--test"
-  MONITORED_FILES: "build.yaml config.yaml Dockerfile rootfs"
-
 on:
   push:
     branches:
@@ -22,10 +18,8 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
-
-      - name: Get changed files
-        id: changed_files
-        uses: jitterbit/get-changed-files@v1
+        with:
+          fetch-depth: 0
 
       - name: Find add-on directories
         id: addons
@@ -33,29 +27,52 @@ jobs:
 
       - name: Get changed add-ons
         id: changed_addons
+        env:
+          ADDONS: ${{ steps.addons.outputs.addons }}
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          declare -a changed_addons
-          for addon in ${{ steps.addons.outputs.addons }}; do
-            if [[ "${{ steps.changed_files.outputs.all }}" =~ $addon ]]; then
-              for file in ${{ env.MONITORED_FILES }}; do
-                  if [[ "${{ steps.changed_files.outputs.all }}" =~ $addon/$file ]]; then
-                    if [[ ! "${changed_addons[@]}" =~ $addon ]]; then
-                      changed_addons+=("\"${addon}\",");
-                    fi
-                  fi
-              done
-            fi
+          set -euo pipefail
+
+          if [[ "$EVENT" == "pull_request" ]]; then
+            base="$PR_BASE"
+          else
+            base="$PUSH_BEFORE"
+          fi
+
+          # First push of a branch has no "before" commit: compare with the parent instead
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base="$(git rev-parse "$HEAD_SHA~1")"
+          fi
+
+          mapfile -t files < <(git diff --name-only "$base" "$HEAD_SHA")
+          echo "Changed files:"
+          printf '  %s\n' "${files[@]}"
+
+          changed_addons=()
+          for addon in $ADDONS; do
+            for f in "${files[@]}"; do
+              [[ "$f" == "$addon/"* ]] || continue
+              # Docs and images don't need a new image
+              case "$f" in
+                *.md|*.png) continue ;;
+              esac
+              changed_addons+=("$addon")
+              break
+            done
           done
 
-          changed=$(echo ${changed_addons[@]} | rev | cut -c 2- | rev)
-
-          if [[ -n ${changed} ]]; then
-            echo "Changed add-ons: $changed";
-            echo "changed=true" >> $GITHUB_OUTPUT;
-            echo "addons=[$changed]" >> $GITHUB_OUTPUT;
+          if (( ${#changed_addons[@]} > 0 )); then
+            json="$(printf '%s\n' "${changed_addons[@]}" | jq -R . | jq -sc .)"
+            echo "Changed add-ons: $json"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "addons=$json" >> "$GITHUB_OUTPUT"
           else
-            echo "No add-on had any monitored files changed (${{ env.MONITORED_FILES }})";
+            echo "No add-on had relevant changes"
           fi
+
   build:
     needs: init
     runs-on: ubuntu-latest
@@ -64,7 +81,7 @@ jobs:
     strategy:
       matrix:
         addon: ${{ fromJson(needs.init.outputs.changed_addons) }}
-        arch: ["aarch64", "amd64"]
+        arch: ["amd64"]
     permissions:
       contents: read
       packages: write
@@ -81,23 +98,34 @@ jobs:
 
       - name: Check if add-on should be built
         id: check
+        env:
+          ADDON: ${{ matrix.addon }}
+          ARCH: ${{ matrix.arch }}
+          IMAGE: ${{ steps.info.outputs.image }}
+          ARCHITECTURES: ${{ steps.info.outputs.architectures }}
+          EVENT: ${{ github.event_name }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          if [[ "${{ steps.info.outputs.image }}" == "null" ]] || [[ ! -f "./${{ matrix.addon }}/Dockerfile" ]]; then
-            echo "Image property is not defined, skipping build"
-            echo "build_arch=false" >> $GITHUB_OUTPUT;
-          elif [[ "${{ steps.info.outputs.architectures }}" =~ ${{ matrix.arch }} ]]; then
-            echo "build_arch=true" >> $GITHUB_OUTPUT;
-            echo "image=$(echo ${{ steps.info.outputs.image }} | cut -d'/' -f3)" >> $GITHUB_OUTPUT;
-            if [[ -z "${{ github.head_ref }}" ]] && [[ "${{ github.event_name }}" == "push" ]]; then
-                echo "BUILD_ARGS=" >> $GITHUB_ENV;
+          # Registry paths must be lowercase ("The-May" -> "the-may")
+          echo "registry=ghcr.io/${OWNER,,}" >> "$GITHUB_OUTPUT"
+
+          if [[ "$IMAGE" == "null" || -z "$IMAGE" ]] || [[ ! -f "./$ADDON/Dockerfile" ]]; then
+            echo "No image property or no Dockerfile, skipping build"
+            echo "build_arch=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$ARCHITECTURES" =~ $ARCH ]]; then
+            echo "build_arch=true" >> "$GITHUB_OUTPUT"
+            echo "image=$(echo "$IMAGE" | cut -d'/' -f3)" >> "$GITHUB_OUTPUT"
+            # Pushes to main publish the image; pull requests only test-build
+            if [[ "$EVENT" == "push" ]]; then
+              echo "publish=true" >> "$GITHUB_OUTPUT"
             fi
           else
-            echo "${{ matrix.arch }} is not a valid arch for ${{ matrix.addon }}, skipping build";
-            echo "build_arch=false" >> $GITHUB_OUTPUT;
+            echo "$ARCH is not a valid arch for $ADDON, skipping build"
+            echo "build_arch=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Login to GitHub Container Registry
-        if: env.BUILD_ARGS != '--test'
+        if: steps.check.outputs.publish == 'true'
         uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
@@ -109,9 +137,9 @@ jobs:
         uses: home-assistant/builder@2026.09.0
         with:
           args: |
-            ${{ env.BUILD_ARGS }} \
+            ${{ steps.check.outputs.publish != 'true' && '--test' || '' }} \
             --${{ matrix.arch }} \
             --target /data/${{ matrix.addon }} \
             --image "${{ steps.check.outputs.image }}" \
-            --docker-hub "ghcr.io/${{ github.repository_owner }}" \
+            --docker-hub "${{ steps.check.outputs.registry }}" \
             --addon
