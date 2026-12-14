@@ -72,13 +72,13 @@ jobs:
           else
             echo "No add-on had relevant changes"
           fi
-
   build:
     needs: init
     runs-on: ubuntu-latest
     if: needs.init.outputs.changed == 'true'
     name: Build ${{ matrix.arch }} ${{ matrix.addon }} add-on
     strategy:
+      fail-fast: false
       matrix:
         addon: ${{ fromJson(needs.init.outputs.changed_addons) }}
         arch: ["amd64"]
@@ -90,39 +90,51 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Get information
-        id: info
-        uses: home-assistant/actions/helpers/info@master
-        with:
-          path: "./${{ matrix.addon }}"
-
-      - name: Check if add-on should be built
+      - name: Read add-on config
         id: check
         env:
           ADDON: ${{ matrix.addon }}
           ARCH: ${{ matrix.arch }}
-          IMAGE: ${{ steps.info.outputs.image }}
-          ARCHITECTURES: ${{ steps.info.outputs.architectures }}
           EVENT: ${{ github.event_name }}
-          OWNER: ${{ github.repository_owner }}
         run: |
-          # Registry paths must be lowercase ("The-May" -> "the-may")
-          echo "registry=ghcr.io/${OWNER,,}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          config="./$ADDON/config.yaml"
 
-          if [[ "$IMAGE" == "null" || -z "$IMAGE" ]] || [[ ! -f "./$ADDON/Dockerfile" ]]; then
+          image="$(yq -r '.image // ""' "$config")"
+          version="$(yq -r '.version // ""' "$config")"
+          name="$(yq -r '.name // ""' "$config")"
+          description="$(yq -r '.description // ""' "$config")"
+
+          if [[ -z "$image" || ! -f "./$ADDON/Dockerfile" ]]; then
             echo "No image property or no Dockerfile, skipping build"
-            echo "build_arch=false" >> "$GITHUB_OUTPUT"
-          elif [[ "$ARCHITECTURES" =~ $ARCH ]]; then
-            echo "build_arch=true" >> "$GITHUB_OUTPUT"
-            echo "image=$(echo "$IMAGE" | cut -d'/' -f3)" >> "$GITHUB_OUTPUT"
-            # Pushes to main publish the image; pull requests only test-build
-            if [[ "$EVENT" == "push" ]]; then
-              echo "publish=true" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "$ARCH is not a valid arch for $ADDON, skipping build"
-            echo "build_arch=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+
+          if ! yq -r '.arch[]' "$config" | grep -qx "$ARCH"; then
+            echo "$ARCH is not a valid arch for $ADDON, skipping build"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # "ghcr.io/the-may/{arch}-addon-x" -> "ghcr.io/the-may/amd64-addon-x" (registry paths must be lowercase)
+          image="${image//\{arch\}/$ARCH}"
+          image="${image,,}"
+
+          echo "Image: $image:$version"
+          {
+            echo "build=true"
+            echo "image=$image"
+            echo "version=$version"
+            echo "name=$name"
+            echo "description=$description"
+            # Pushes to main publish the image; pull requests only test-build
+            if [[ "$EVENT" == "push" ]]; then echo "publish=true"; else echo "publish=false"; fi
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to GitHub Container Registry
         if: steps.check.outputs.publish == 'true'
@@ -133,13 +145,25 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build ${{ matrix.addon }} add-on
-        if: steps.check.outputs.build_arch == 'true'
-        uses: home-assistant/builder@2026.09.0
+        if: steps.check.outputs.build == 'true'
+        uses: docker/build-push-action@v7
         with:
-          args: |
-            ${{ steps.check.outputs.publish != 'true' && '--test' || '' }} \
-            --${{ matrix.arch }} \
-            --target /data/${{ matrix.addon }} \
-            --image "${{ steps.check.outputs.image }}" \
-            --docker-hub "${{ steps.check.outputs.registry }}" \
-            --addon
+          context: ./${{ matrix.addon }}
+          platforms: linux/${{ matrix.arch }}
+          push: ${{ steps.check.outputs.publish == 'true' }}
+          tags: |
+            ${{ steps.check.outputs.image }}:${{ steps.check.outputs.version }}
+            ${{ steps.check.outputs.image }}:latest
+          labels: |
+            io.hass.type=addon
+            io.hass.version=${{ steps.check.outputs.version }}
+            io.hass.arch=${{ matrix.arch }}
+            io.hass.name=${{ steps.check.outputs.name }}
+            io.hass.description=${{ steps.check.outputs.description }}
+            org.opencontainers.image.title=${{ steps.check.outputs.name }}
+            org.opencontainers.image.description=${{ steps.check.outputs.description }}
+            org.opencontainers.image.version=${{ steps.check.outputs.version }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
+          cache-from: type=gha,scope=${{ matrix.addon }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.addon }}-${{ matrix.arch }}
