@@ -18,6 +18,8 @@ This repository contains the following apps:
 
 ✓ [DB History Plotter](./ha-history-plotter/) : Queries HA DB, generates plots as PNG images and offers a web UI to customize each graph.
 
+✓ [Matter Inventory](./ha-matter-inventory/) : Inventory of Matter devices with pairing QR codes, photos and notes
+
 ✓ [OpenHASP Backup](./ha-openhasp-backup/) : Simple Full Backup Tool for OpenHASP.
 
 ✓ [Signal CLI REST API](./ha-signal-cli/) : Signal CLI HA Addon/App
