@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% macro photo_item(p) %}
+<div class="gi"><a href="{{ url_for('photo_file', pid=p.id) }}" target="_blank"><img src="{{ url_for('photo_file', pid=p.id) }}" loading="lazy" alt=""></a>
+  {% set s = p.scan %}
+  {% if s is none %}<div class="scan mut">Not scanned yet.</div>
+  {% elif s.unreadable %}<div class="scan warn">Image file could not be read.</div>
+  {% else %}
+    {% for m in s.mt %}<div class="scan ok">Matter QR code detected.</div>
+      {% if m == d.qr_payload %}<div class="scan mut">Matches the stored QR code.</div>
+      {% else %}<form method="post" action="{{ url_for('use_code', did=d.id) }}"{% if d.qr_payload %} onsubmit="return confirm('Replace the stored QR code with this one?')"{% endif %}><input type="hidden" name="code" value="{{ m }}"><button>Use as QR code</button></form>{% endif %}
+    {% endfor %}
+    {% for c in s.manual %}<div class="scan ok">Printed pairing code detected.</div>
+      {% if not d.qr_payload and c != d.manual_code %}<form method="post" action="{{ url_for('use_code', did=d.id) }}"><input type="hidden" name="code" value="{{ c }}"><button>Use as pairing code</button></form>{% endif %}
+    {% endfor %}
+    {% for q in s.qr if q.strip().upper() not in s.mt %}<div class="scan warn">QR code found, but it is not a valid Matter code: <code>{{ q }}</code></div>{% endfor %}
+    {% if not s.mt and not s.manual and not s.qr %}<div class="scan mut">No QR code or pairing code found{% if not s.ocr %} (reading printed numbers needs the optional OCR package){% endif %}.</div>{% endif %}
+  {% endif %}
+  <form method="post" action="{{ url_for('photo_delete', pid=p.id) }}" onsubmit="return confirm('Delete this photo permanently?')"><button class="d">Delete</button></form>
+</div>
+{% endmacro %}
+{% macro fld(key, label, value) %}
+<div style="flex:1;min-width:150px"><label>{{ label }}</label>
+  <input name="{{ key }}" value="{{ value or '' }}"{% if key in d.locked %} readonly class="ro" title="Imported from Home Assistant"{% endif %}></div>
+{% endmacro %}
+{% block body %}
+<p><a href="{{ url_for('index') }}">Back to all devices</a></p>
+{% if not d.in_ha and d.ha_device_id %}<div class="errbox" style="font-weight:400">This device is no longer in Home Assistant (first noticed missing on {{ d.removed_at | dt }}, last seen {{ d.last_seen | dt }}). Everything below is kept as it was at the last sync. It returns to the main list automatically if it shows up in HA again.</div>{% endif %}
+
+<h2 class="sec">Device {% if not d.in_ha and d.ha_device_id %}<span class="tag bad">no longer in HA</span>{% endif %}</h2>
+<form method="post">
+  <input name="name" class="title{{ ' ro' if 'name' in d.locked }}" value="{{ d.name or '' }}" placeholder="Device name"{% if 'name' in d.locked %} readonly title="Imported from Home Assistant"{% endif %}>
+  <div class="row">{{ fld('manufacturer', 'Vendor', d.manufacturer) }}{{ fld('model', 'Model', d.model) }}</div>
+  <div class="row">{{ fld('serial', 'S/N', d.serial) }}{{ fld('mac_address', 'MAC', d.mac_address) }}</div>
+  {{ fld('ip_addresses', 'IP address(es)', d.ip_addresses) }}
+  {{ fld('network_name', 'Network name', d.network_name) }}
+  {{ fld('node_type', 'Device type', d.node_type) }}
+  {{ fld('network_type', 'Network type', d.network_type) }}
+  <label>Notes</label><textarea name="description" rows="3">{{ d.description or '' }}</textarea>
+  {% if d.locked %}<p class="mut" style="margin:8px 0 0">Fields imported from Home Assistant are read-only.</p>{% endif %}
+  <div class="row" style="margin-top:12px"><button class="p">Save</button></div>
+</form>
+
+<h2 class="sec">QR code</h2>
+{% if blocked %}<div class="errbox">{{ blocked }} The code was not saved. You probably used the wrong sticker.
+  <form method="post" action="{{ url_for('use_code', did=d.id) }}" class="row" style="margin-top:6px"><input type="hidden" name="code" value="{{ blocked_code }}">
+    <label style="color:inherit;margin:0"><input type="checkbox" name="force" required style="width:auto"> Assign it to this device anyway</label><button>Assign</button></form></div>{% endif %}
+<div class="pair">
+  {% if d.qr_payload %}
+  <div class="card pcard"><b>Clean pairing QR</b>
+    <div style="margin:8px 0"><img src="{{ url_for('qr', did=d.id, fmt='svg') }}" alt="Pairing QR" style="width:200px;height:200px;background:#fff;border-radius:8px"></div>
+    <div class="row"><a href="{{ url_for('qr', did=d.id, fmt='png', dl=1) }}">PNG</a> <a href="{{ url_for('qr', did=d.id, fmt='svg', dl=1) }}">SVG</a> <a href="{{ url_for('label', did=d.id) }}" target="_blank">Print label</a></div>
+  </div>
+  {% endif %}
+  <div class="card pcard" style="flex:1;min-width:260px">
+    <b>Pairing code</b>
+    {% if d.qr_payload %}
+      {% if d.verified_at %}
+        <div class="code">{{ d.manual_code[:4] }}-{{ d.manual_code[4:7] }}-{{ d.manual_code[7:] }}</div>
+        <div class="mut">Long code (with vendor/product ID): <code>{{ d.derived.long[:4] }}-{{ d.derived.long[4:7] }}-{{ d.derived.long[7:11] }}-{{ d.derived.long[11:16] }}-{{ d.derived.long[16:] }}</code></div>
+        <div class="mut">QR: vendor ID {{ d.vendor_id }} · product ID {{ d.product_id }} · discriminator {{ d.discriminator }}</div>
+        <div class="mut" style="word-break:break-all"><code>{{ d.qr_payload }}</code></div>
+        <div class="scan ok" style="font-size:.9rem;margin-top:8px">Verified on {{ d.verified_at | dt }}: the code typed from the sticker matched the QR.</div>
+      {% else %}
+        <div class="code secret" aria-hidden="true">0000-000-0000</div>
+        <div class="scan warn" style="font-size:.9rem">Not verified. The code stays hidden until you type the pairing code printed on the sticker and it matches the QR.</div>
+      {% endif %}
+    {% elif d.typed_code %}
+      <div class="scan warn" style="font-size:.9rem;margin:8px 0">A pairing code has been entered and is kept as unverified. Looks like the QR code has not been uploaded yet. Upload a photo of the QR code to complete the verification.</div>
+    {% elif d.manual_code %}
+      <div class="scan warn" style="font-size:.9rem;margin:8px 0">A pairing code was read from a photo and is kept as unverified. Looks like the QR code has not been uploaded yet.</div>
+    {% else %}
+      <div class="scan mut" style="font-size:.9rem;margin:8px 0">Nothing stored yet. Upload a photo of the QR code below, or type the pairing code printed on the sticker.</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('verify', did=d.id) }}" class="row" style="margin-top:8px">
+      <input name="typed" inputmode="numeric" placeholder="Pairing code from the sticker" autocomplete="off" style="flex:1;min-width:0">
+      <button>{{ 'Re-check' if d.verified_at else ('Check' if d.qr_payload else 'Keep') }}</button></form>
+  </div>
+</div>
+
+
+<h2 class="sec" id="photos">Photos <span class="mut" style="text-transform:none;letter-spacing:0">({{ d.photos|length }})</span></h2>
+<form method="post" action="{{ url_for('upload_photos', did=d.id) }}" enctype="multipart/form-data" class="row">
+  <input type="file" name="photos" accept="image/*" multiple style="flex:1;min-width:0"><button>Upload</button></form>
+<div class="mut" style="margin:4px 0 0">Originals are kept unchanged. QR codes and printed pairing codes in them are read automatically.</div>
+{% if d.photos %}
+<form method="post" action="{{ url_for('rescan', did=d.id) }}" style="margin:8px 0"><button>Scan photos</button></form>
+<div class="cols">
+  <div><h4 class="sub">Matter setup code <span class="mut">({{ d.photos_matter|length }})</span></h4>
+    <div class="gal">{% for p in d.photos_matter %}{{ photo_item(p) }}{% else %}<span class="mut">None yet.</span>{% endfor %}</div></div>
+  <div><h4 class="sub">Other <span class="mut">({{ d.photos_other|length }})</span></h4>
+    <div class="gal">{% for p in d.photos_other %}{{ photo_item(p) }}{% else %}<span class="mut">None.</span>{% endfor %}</div></div>
+</div>
+{% endif %}
+<form method="post" action="{{ url_for('delete', did=d.id) }}" onsubmit="return confirm('Delete this record permanently?')" style="margin-top:24px">
+  <button class="d">Delete record</button></form>
+{% endblock %}

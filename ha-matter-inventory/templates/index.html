@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% block mainclass %}wide{% endblock %}
+{% macro checklist(label, key, values, selected, counts) %}
+<label>{{ label }}</label>
+{% if values %}<div class="chk" data-facet="{{ key }}">{% for v in values %}{% set n = counts.get(v, 0) %}
+<label class="opt" data-value="{{ v }}"{% if n == 0 and v not in selected %} hidden{% endif %}><input type="checkbox" name="{{ key }}" value="{{ v }}"{% if v in selected %} checked{% endif %}> {{ v }} <span class="mut n">({{ n }})</span></label>{% endfor %}
+  <div class="mut empty" hidden>No values for this selection.</div></div>
+{% else %}<div class="mut">No values yet.</div>{% endif %}
+{% endmacro %}
+{% macro radios(label, key, choices, current, counts) %}
+<label>{{ label }}</label>
+<div class="radios" data-facet="{{ key }}">{% for val, text in choices %}{% set n = counts.get(val, 0) %}{% set off = n == 0 and current != val and val != '' %}
+<label class="opt{{ ' dis' if off }}" data-value="{{ val }}"><input type="radio" name="{{ key }}" value="{{ val }}"{% if current == val %} checked{% endif %}{% if off %} disabled{% endif %}> {{ text }} <span class="mut n">({{ n }})</span></label>{% endfor %}</div>
+{% endmacro %}
+{% block body %}
+<div class="layout">
+<aside class="side">
+  <h1>Matter devices</h1>
+  <div class="acts">
+    <button type="button" class="p" id="syncbtn" {{ '' if ha_ok else 'disabled title="Set HA_URL and HA_TOKEN in .env"' }}>Sync from Home Assistant</button>
+    {% if unscanned %}<form method="post" action="{{ url_for('scan_all') }}"><button>Scan {{ unscanned }} new photo(s)</button></form>{% endif %}
+    <form method="post" action="{{ url_for('new_device') }}"><button>+ Add manually</button></form>
+  </div>
+
+  <details id="filterbox" open>
+    <summary>Filter</summary>
+    <div class="fh"><b>Filter</b><span class="mut"><span id="filtercount">{{ fc.total }}</span> shown &middot; <a href="{{ url_for('index') }}">Reset</a></span></div>
+    <form method="get" action="{{ url_for('index') }}" id="filterform">
+      <label>Device</label><input type="text" name="name" value="{{ f.name }}" autocomplete="off">
+      <div class="row" style="flex-wrap:nowrap"><div style="flex:1;min-width:0"><label>MAC</label><input type="text" name="mac" value="{{ f.mac }}" autocomplete="off"></div>
+        <div style="flex:1;min-width:0"><label>S/N</label><input type="text" name="serial" value="{{ f.serial }}" autocomplete="off"></div></div>
+      <label>Network name</label><input type="text" name="network" value="{{ f.network }}" autocomplete="off">
+      {{ checklist('Vendor', 'vendor', values.vendor, f.vendor, fc.vendor) }}
+      {{ checklist('Model', 'model', values.model, f.model, fc.model) }}
+      {{ checklist('Device type', 'type', values.type, f.type, fc.type) }}
+      {{ radios('Verified', 'verified', [('', 'Any'), ('yes', 'Verified'), ('no', 'Not verified')], f.verified, fc.verified) }}
+      {{ radios('QR code', 'qr', [('', 'Any'), ('yes', 'Has QR'), ('no', 'No QR')], f.qr, fc.qr) }}
+      {{ radios('Source', 'source', [('', 'Any'), ('synced', 'Synced from HA'), ('gone', 'No longer in HA'), ('manual', 'Added manually')], f.source, fc.source) }}
+    </form>
+  </details>
+</aside>
+
+<section class="results" id="results">
+{% if chips %}<div class="row" style="margin:0 0 6px">
+  {% for c in chips %}<a class="chip" href="{{ c.url }}" title="Remove this filter">{{ c.label }}: {{ c.text }} &times;</a>{% endfor %}</div>{% endif %}
+{% if total == 0 %}
+<p class="mut">{{ 'No devices match these filters.' if chips else 'No devices yet. Sync from Home Assistant or add one manually.' }}</p>
+{% endif %}
+{% for title, rows in groups %}{% if rows %}
+<h2 class="grp{{ ' gone' if title.startswith('No longer') }}">{{ title }} <span class="mut">({{ rows|length }})</span></h2>
+{% if title.startswith('No longer') %}<p class="mut" style="margin-top:0">Kept exactly as at the last sync. Nothing here is deleted unless you delete it.</p>{% endif %}
+{% for r in rows %}
+<a class="card{{ ' gonecard' if title.startswith('No longer') }}" href="{{ url_for('device', did=r.id) }}">
+  <div class="row"><b>{{ r.name or 'Unnamed' }}</b>
+    {% if r.qr_payload %}<span class="tag">QR</span>{% if r.verified_at %}<span class="tag">verified</span>{% else %}<span class="tag warn">unverified</span>{% endif %}{% elif r.manual_code %}<span class="tag warn">pairing code only, unverified</span>{% else %}<span class="tag bad">no QR</span>{% endif %}
+    {% if title.startswith('No longer') %}<span class="tag bad">gone since {{ r.removed_at | dt }}</span>{% endif %}</div>
+  <div class="mut">{{ r.manufacturer or '' }} {{ r.model or '' }}{% if r.serial %} · S/N {{ r.serial }}{% endif %}{% if r.mac_address %} · {{ r.mac_address }}{% endif %}</div>
+</a>
+{% endfor %}
+{% endif %}{% endfor %}
+</section>
+</div>
+
+<dialog id="syncdlg">
+  <h3 style="margin:0 0 12px">Syncing with Home Assistant</h3>
+  <div class="bar"><div id="barfill"></div></div>
+  <div class="row" style="justify-content:space-between;margin-top:6px"><span id="syncstage">Starting</span><b id="syncpct">0%</b></div>
+  <div class="mut" id="syncdetail" style="min-height:1.2em"></div>
+  <div id="syncresult" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:12px"><button id="syncclose" class="p" hidden>Close</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+// ---- filter sidebar: always visible on wide screens, collapsible on phones
+const fbox = $('filterbox'), wide = matchMedia('(min-width: 821px)');
+const syncBox = () => { fbox.open = wide.matches || {{ 'true' if chips else 'false' }}; };
+syncBox(); wide.addEventListener('change', () => { fbox.open = wide.matches ? true : fbox.open; });
+// ---- live "possible combinations": recalculate every list from the other active filters
+const FACETS = {{ fc|tojson }};
+function applyCounts(c) {
+  document.querySelectorAll('#filterform .chk').forEach(box => {
+    const counts = c[box.dataset.facet] || {}; let visible = 0;
+    box.querySelectorAll('label.opt').forEach(l => {
+      const cb = l.querySelector('input'), n = counts[l.dataset.value] || 0;
+      l.querySelector('.n').textContent = '(' + n + ')';
+      l.hidden = !(n > 0 || cb.checked);  // a ticked value stays visible so it can be unticked
+      if (!l.hidden) visible++;
+    });
+    box.querySelector('.empty').hidden = visible > 0;
+  });
+  document.querySelectorAll('#filterform .radios').forEach(g => {
+    const counts = c[g.dataset.facet] || {};
+    g.querySelectorAll('label.opt').forEach(l => {
+      const r = l.querySelector('input'), n = counts[l.dataset.value] || 0;
+      l.querySelector('.n').textContent = '(' + n + ')';
+      r.disabled = n === 0 && !r.checked && l.dataset.value !== '';
+      l.classList.toggle('dis', r.disabled);
+    });
+  });
+  $('filtercount').textContent = c.total;
+}
+// ---- apply the filter live: refresh the option counts and swap in the new result list (no page reload)
+let seq = 0, timer0 = null;
+function currentQuery() {
+  const p = new URLSearchParams();
+  new FormData($('filterform')).forEach((v, k) => { if (String(v).trim() !== '') p.append(k, v); });
+  return p.toString();
+}
+async function update() {
+  const my = ++seq, q = currentQuery();
+  try {
+    const [opts, html] = await Promise.all([
+      fetch("{{ url_for('filter_options') }}?" + q).then(r => r.json()),
+      fetch("{{ url_for('index') }}?" + q).then(r => r.text())]);
+    if (my !== seq) return;  // a newer change is already on its way
+    applyCounts(opts);
+    const fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('results');
+    if (fresh) $('results').innerHTML = fresh.innerHTML;
+    history.replaceState(null, '', q ? '?' + q : location.pathname);
+  } catch (e) { /* keep what is shown */ }
+}
+const later = ms => { clearTimeout(timer0); timer0 = setTimeout(update, ms); };
+$('filterform').addEventListener('input', e => later(e.target.type === 'text' ? 300 : 80));
+$('filterform').addEventListener('change', () => later(80));
+$('filterform').addEventListener('submit', e => { e.preventDefault(); later(0); });
+applyCounts(FACETS);
+// ---- sync with live progress
+const sdlg = $('syncdlg'); let timer = null;
+sdlg.addEventListener('cancel', e => { if (timer) e.preventDefault(); });  // no Esc while running
+function render(s) {
+  $('barfill').style.width = s.pct + '%';
+  $('syncpct').textContent = Math.round(s.pct) + '%';
+  $('syncstage').textContent = s.stage || '';
+  $('syncdetail').textContent = s.detail || '';
+  if (s.state === 'done' || s.state === 'error') {
+    clearInterval(timer); timer = null;
+    $('syncresult').textContent = s.message;
+    $('syncresult').className = s.state === 'error' ? 'errbox' : 'scan ok';
+    $('syncclose').hidden = false;
+  }
+}
+async function poll() {
+  try { render(await (await fetch("{{ url_for('sync_status') }}")).json()); }
+  catch (e) { /* server busy: try again on the next tick */ }
+}
+function startPolling() {
+  if (!sdlg.open) sdlg.showModal();
+  $('syncclose').hidden = true; $('syncresult').textContent = '';
+  if (!timer) timer = setInterval(poll, 400);
+  poll();
+}
+$('syncbtn').onclick = async () => {
+  try {
+    const r = await fetch("{{ url_for('sync') }}", {method: 'POST', headers: {'X-Requested-With': 'fetch'}});
+    if (!r.ok) {
+      sdlg.showModal();
+      render({pct: 0, stage: 'Could not start', detail: '', state: 'error', message: (await r.json()).error || 'Unknown error'});
+      return;
+    }
+    startPolling();
+  } catch (e) {
+    sdlg.showModal();
+    render({pct: 0, stage: 'Could not start', detail: '', state: 'error', message: String(e)});
+  }
+};
+$('syncclose').onclick = () => location.reload();
+fetch("{{ url_for('sync_status') }}").then(r => r.json()).then(s => { if (s.state === 'running') startPolling(); });
+</script>
+{% endblock %}

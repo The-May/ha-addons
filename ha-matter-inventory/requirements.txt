@@ -1,0 +1,5 @@
+flask>=3
+websocket-client
+segno
+python-dotenv
+opencv-contrib-python-headless

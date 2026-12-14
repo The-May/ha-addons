@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{{ url_for('favicon') }}">
+<title>Matter inventory</title>
+<style>
+:root{--bg:#fff;--fg:#1c1c1e;--mut:#6b7280;--line:#e5e7eb;--card:#f8fafc;--acc:#2563eb;--bad:#b91c1c;--warn:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#111318;--fg:#e8eaed;--mut:#9aa0a6;--line:#2a2e37;--card:#1a1d24;--acc:#60a5fa;--bad:#f87171;--warn:#fbbf24}}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:760px;margin:auto;padding:16px}
+a{color:var(--acc)} h1{font-size:1.3rem;margin:.2em 0 .8em}
+input,textarea,button{font:inherit;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);box-sizing:border-box}
+input,textarea{width:100%} label{display:block;margin:10px 0 3px;color:var(--mut);font-size:.85rem}
+button{cursor:pointer} button.p{background:var(--acc);color:#fff;border-color:var(--acc)} button.d{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card{display:block;padding:12px;border:1px solid var(--line);border-radius:10px;margin:8px 0;background:var(--card);text-decoration:none;color:inherit}
+.mut{color:var(--mut);font-size:.85rem} .tag{font-size:.75rem;padding:2px 7px;border-radius:99px;border:1px solid var(--line)}
+.bad{color:var(--bad);border-color:var(--bad)} .flash{padding:10px;border-radius:8px;border:1px solid var(--acc);margin:8px 0}
+.flash.err,.errbox{border-color:var(--bad);color:var(--bad);font-weight:600}.errbox{padding:10px;border:2px solid var(--bad);border-radius:8px;margin:8px 0}
+.grp{font-size:1rem;margin:22px 0 6px;padding-top:10px;border-top:1px solid var(--line)}.grp.gone{border-top:3px solid var(--bad);color:var(--bad)}.gonecard{opacity:.85;border-style:dashed}
+.tag.warn{color:var(--warn);border-color:var(--warn)}.gal{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:6px}.gi{width:104px}.gi img{width:104px;height:78px;object-fit:cover;border-radius:8px;display:block;margin-bottom:3px}.gi button{padding:2px 8px;font-size:.75rem;margin-top:3px}.sub{margin:14px 0 6px;font-size:.9rem}.pair{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;margin:10px 0}.pair .card{margin:0}.code{font:600 1.3rem ui-monospace,monospace;letter-spacing:2px;margin:6px 0}.secret{filter:blur(7px);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;pointer-events:none}
+.flash.ok{border-color:var(--acc)}.scan{font-size:.8rem;margin:3px 0;word-break:break-word}.scan.ok{color:var(--acc)}.scan.warn{color:var(--warn)}.scan button{padding:2px 8px;font-size:.8rem}
+.sec{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:26px 0 8px;padding-top:12px;border-top:1px solid var(--line)}input.title{font-size:1.2rem;font-weight:600;padding:10px}.ro{opacity:.75;background:transparent;border-style:dashed}.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:560px){.cols{grid-template-columns:1fr}}
+[hidden]{display:none!important}input[type=checkbox],input[type=radio]{width:auto}dialog{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:16px;width:calc(100% - 24px);max-width:520px;max-height:88vh;overflow:auto}dialog::backdrop{background:rgba(0,0,0,.55)}.chip{font-size:.8rem;padding:3px 10px;border-radius:99px;border:1px solid var(--acc);color:var(--acc);text-decoration:none}.chk{max-height:128px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--card)}.opt{display:flex;gap:8px;align-items:center;margin:2px 0;color:var(--fg);font-size:.92rem}.bar{height:12px;border-radius:99px;background:var(--line);overflow:hidden}.bar>div{height:100%;width:0;background:var(--acc);transition:width .3s}
+.opt.dis{opacity:.45}
+img.ph{max-width:100%;border-radius:10px;margin-top:8px} #reader{width:100%;max-width:420px}
+.layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
+.side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding-right:6px}
+.side h1{margin:0 0 12px}.side .acts{display:flex;flex-direction:column;gap:8px}.side .acts form{margin:0}.side .acts button{width:100%;text-align:left}
+.side .fh{display:flex;justify-content:space-between;align-items:baseline;margin:20px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+.side .fh b{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.side summary{display:none;cursor:pointer;font-weight:600;padding:6px 0}
+.side .chk{max-height:160px}.radios{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px}.radios[data-facet=source]{grid-template-columns:1fr}
+.results h2:first-child{margin-top:0;border-top:0;padding-top:0}
+main.wide{max-width:1240px}
+@media(max-width:820px){.layout{grid-template-columns:1fr}.side{position:static;max-height:none;overflow:visible;padding-right:0}.side summary{display:block}.side .fh{border-top:0;margin-top:0;padding-top:0;justify-content:flex-end}.side .fh b{display:none}}
+</style></head><body><main class="{% block mainclass %}{% endblock %}">
+{% for cat, m in get_flashed_messages(with_categories=true) %}<div class="flash {{ 'err' if cat == 'err' }}">{{ m }}</div>{% endfor %}
+{% block body %}{% endblock %}
+</main></body></html>

@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Label – {{ d.name }}</title>
+<style>body{font-family:system-ui,sans-serif;text-align:center;margin:24px;color:#000;background:#fff}
+img{width:240px;height:240px}.code{font:600 22px ui-monospace,monospace;letter-spacing:2px;margin:6px 0}
+@media print{.noprint{display:none}}</style></head><body>
+<h3 style="margin:0 0 6px">{{ d.name }}</h3>
+<img src="{{ url_for('qr', did=d.id, fmt='svg') }}" alt="QR">
+{% if d.manual_code and d.verified_at %}<div class="code">{{ d.manual_code[:4] }}-{{ d.manual_code[4:7] }}-{{ d.manual_code[7:] }}</div>{% endif %}
+<div>{{ d.manufacturer or '' }} {{ d.model or '' }}</div>
+<p class="noprint"><button onclick="print()">Print</button></p></body></html>
